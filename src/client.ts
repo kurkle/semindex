@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdirSync, openSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { socketPath } from './server.js'
+import { socketDir, socketPath } from './server.js'
 
 function attempt(
   path: string,
@@ -43,17 +43,18 @@ function attempt(
   })
 }
 
-/** Starts `semindex serve` detached; its output goes to serve.log in the cache dir. */
-function startServer(cacheDir: string): void {
-  mkdirSync(cacheDir, { recursive: true })
-  const log = openSync(join(cacheDir, 'serve.log'), 'a')
-  const cli = fileURLToPath(new URL('./cli.js', import.meta.url))
+/** Starts `semindex serve` detached; its output goes to serve.log in the socket dir. */
+export function startServer(cacheDir: string, cli = fileURLToPath(new URL('./cli.js', import.meta.url))): ChildProcess {
+  const dir = socketDir(cacheDir)
+  mkdirSync(dir, { recursive: true })
+  const log = openSync(join(dir, 'serve.log'), 'a')
   const child = spawn(process.execPath, [cli, 'serve'], {
     detached: true,
     stdio: ['ignore', log, log],
     env: { ...process.env, SEMINDEX_CACHE: cacheDir },
   })
   child.unref()
+  return child
 }
 
 /** Calls the resident server, starting it on the first call. */
