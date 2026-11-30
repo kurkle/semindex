@@ -6,11 +6,20 @@ import { join } from 'node:path'
 import { IDLE_TIMEOUT_MS } from './constants.js'
 import type { Service } from './service.js'
 
-/** Unix socket paths are limited to about 104 bytes; a long cache path gets a socket in the temp dir instead. */
+/**
+ * Where the server's socket and serve.log go: `$SEMINDEX_SOCKET_DIR`, else the cache dir. A cache shared between
+ * hosts needs a socket dir of each host's own, and one socket dir serves one cache.
+ */
+export function socketDir(cacheDir: string): string {
+  return process.env.SEMINDEX_SOCKET_DIR || cacheDir
+}
+
+/** Unix socket paths are limited to about 104 bytes; a long socket dir gets a socket in the temp dir instead. */
 export function socketPath(cacheDir: string): string {
-  const p = join(cacheDir, 'serve.sock')
+  const dir = socketDir(cacheDir)
+  const p = join(dir, 'serve.sock')
   if (Buffer.byteLength(p) < 100) return p
-  const h = createHash('sha1').update(cacheDir).digest('hex').slice(0, 12)
+  const h = createHash('sha1').update(dir).digest('hex').slice(0, 12)
   return join(tmpdir(), `semindex-${h}.sock`)
 }
 
@@ -39,6 +48,7 @@ function canConnect(path: string): Promise<boolean> {
  */
 export async function serve(service: Service, handler: Handler, idleMs = IDLE_TIMEOUT_MS): Promise<void> {
   mkdirSync(service.cacheDir, { recursive: true })
+  mkdirSync(socketDir(service.cacheDir), { recursive: true })
   const path = socketPath(service.cacheDir)
   if (existsSync(path)) {
     if (await canConnect(path)) return // another server is already running

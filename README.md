@@ -74,6 +74,11 @@ The commands talk to a resident server (`semindex serve`) that keeps the model a
 unix socket in the cache dir. The first command starts it; it exits after 30 minutes idle. `semindex stop` ends
 it; `--local` runs a command in-process instead.
 
+`SEMINDEX_SOCKET_DIR` moves the socket (`serve.sock`) and the server's log (`serve.log`) out of the cache dir,
+for a cache that several hosts share: each host sets a directory of its own, so no server finds another host's
+socket. One socket dir serves one cache: a command with another `--cache` and the same socket dir talks to the
+server already running there.
+
 `diff` compares every function added or changed since the branch left the base (dirty files included) with
 the rest of the repo, and with the other members of its groups, with the hook's thresholds; it suits a review
 of a whole branch.
