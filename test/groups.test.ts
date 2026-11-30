@@ -14,9 +14,9 @@ import type { Embedder } from '../src/embed.js'
 import { Engine } from '../src/engine.js'
 import { repoOf } from '../src/git.js'
 import { formatFindings } from '../src/hook.js'
-import { Registry } from '../src/registry.js'
-import { forget, groupAdd, groupList, groupRemove } from '../src/repos.js'
-import { hookApplies, Service } from '../src/service.js'
+import { Registry, type Repos } from '../src/registry.js'
+import { forget, groupAdd, groupList, groupRemove, register } from '../src/repos.js'
+import { hookApplies, hookPlan, Service } from '../src/service.js'
 import { Store, writeAtomic } from '../src/store.js'
 import { FakeEmbedder, git, makeRepo, tempDir, writeFiles } from './helpers.js'
 
@@ -103,6 +103,117 @@ describe('Registry', () => {
     reg.add('/s/.git', '/s', { indexed: true })
     expect(readdirSync(join(cache, 'v1', 'deps'))).toEqual([])
     expect(Object.keys(reg.read()).sort()).toEqual(['/r/.git', '/s/.git'])
+  })
+})
+
+/**
+ * A registry whose first `lost` writes are overwritten by another process that read the file before the write
+ * and renames its own version, with one repository of its own added, right after it.
+ */
+class RacedRegistry extends Registry {
+  writes = 0
+  constructor(
+    cache: string,
+    private lost: number
+  ) {
+    super(cache)
+  }
+  override write(repos: Repos): void {
+    const stale = this.read()
+    this.writes++
+    super.write(repos)
+    if (this.lost-- > 0) super.write({ ...stale, [`/other${this.writes}/.git`]: { roots: [`/other${this.writes}`] } })
+  }
+}
+
+describe('register', () => {
+  it('opts a repository in for every worktree of it, embeds nothing and needs no server', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'src/lib/places.ts': PLACES }))
+    const wt = join(tempDir('semindex-wt-'), 'second')
+    git(repo, 'worktree', 'add', '-q', '-b', 'task', wt)
+    writeFiles(repo, { 'src/pages/day.ts': copyOf('splitPlacesPerDay') })
+    writeFiles(wt, { 'src/pages/week.ts': copyOf('splitPlacesPerWeek') })
+    const inRepo = edit(join(repo, 'src/pages/day.ts'))
+    const inWorktree = edit(join(realpathSync(wt), 'src/pages/week.ts'))
+    expect(hookPlan(inRepo, cache).skipped).toBe('repo not indexed')
+
+    expect(await register(cache, [repo])).toEqual([repo])
+    expect(readdirSync(cache, { recursive: true }).sort()).toEqual(['v1', join('v1', 'repos.json')])
+    expect(new Registry(cache).read()).toEqual({ [common(repo)]: { roots: [repo], indexed: true } })
+    expect(hookApplies(inRepo, cache)).toBe(true)
+    expect(hookApplies(inWorktree, cache)).toBe(true)
+  })
+
+  it('writes nothing when the repository is already registered', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    await register(cache, [repo])
+    const before = snapshot(cache)
+    const registry = new RacedRegistry(cache, 0)
+    expect(await register(cache, [repo], { registry })).toEqual([repo])
+    expect(registry.writes).toBe(0)
+    expect(snapshot(cache)).toEqual(before)
+  })
+
+  it('fails outside a git working tree and registers none of the directories named', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    const plain = tempDir('semindex-plain-')
+    await expect(register(cache, [repo, plain])).rejects.toThrow(`${plain} is not inside a git working tree`)
+    expect(readdirSync(cache)).toEqual([])
+  })
+
+  it('reads the registry back and registers again when another writer replaced it', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    const registry = new RacedRegistry(cache, 2)
+    expect(await register(cache, [repo], { registry })).toEqual([repo])
+    expect(registry.writes).toBe(3)
+    expect(new Registry(cache).read()).toEqual({
+      '/other1/.git': { roots: ['/other1'] },
+      '/other2/.git': { roots: ['/other2'] },
+      [common(repo)]: { roots: [repo], indexed: true },
+    })
+  })
+
+  it('gives up with an error when every write is lost', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    const registry = new RacedRegistry(cache, 99)
+    await expect(register(cache, [repo], { registry, attempts: 3 })).rejects.toThrow(
+      `${repo}: the registry kept losing the update after 3 attempts`
+    )
+    expect(registry.writes).toBe(3)
+    expect(new Registry(cache).isIndexed(common(repo))).toBe(false)
+  })
+
+  it('tries five times by default', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    const registry = new RacedRegistry(cache, 99)
+    await expect(register(cache, [repo], { registry })).rejects.toThrow('after 5 attempts')
+    expect(registry.writes).toBe(5)
+  })
+
+  it('registers again when the lost update was a new working tree of a repository already opted in', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    new Registry(cache).add(common(repo), '/elsewhere', { indexed: true })
+    const registry = new RacedRegistry(cache, 1)
+    expect(await register(cache, [repo], { registry })).toEqual([repo])
+    expect(registry.writes).toBe(2)
+    expect(new Registry(cache).read()[common(repo)]).toEqual({ roots: ['/elsewhere', repo].sort(), indexed: true })
+  })
+
+  it('registers again when the lost update was the opt-in of a working tree already listed', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    new Registry(cache).add(common(repo), repo)
+    const registry = new RacedRegistry(cache, 1)
+    expect(await register(cache, [repo], { registry })).toEqual([repo])
+    expect(registry.writes).toBe(2)
+    expect(new Registry(cache).isIndexed(common(repo))).toBe(true)
   })
 })
 

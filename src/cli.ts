@@ -9,14 +9,15 @@ import type { HookFinding, IndexStats, Match } from './engine.js'
 import { appendEvent, eventsPath, type HookEvent, readEvents, runHook } from './events.js'
 import { findingLines, type HookInput, matchPlace } from './hook.js'
 import { buildReport, printReport } from './report.js'
-import { forget, groupAdd, groupList, groupRemove, type Member } from './repos.js'
+import { forget, groupAdd, groupList, groupRemove, type Member, register } from './repos.js'
 import { type Request, serve } from './server.js'
 import { type PairRow, type SearchHit, Service } from './service.js'
 import { defaultCacheDir } from './store.js'
 
 const HELP = `semindex: local semantic index of code and docs
 
-  semindex index [dir...]            index working trees (default: the current one); the hook acts only in these
+  semindex index [dir...]            index working trees (default: the current one); the hook acts only in these and registered ones
+  semindex register [dir...]         the hook acts in these repositories too, embedding nothing up front
   semindex forget [dir]              the hook stops acting in this repository (cached data stays until gc)
   semindex group add <name> <dir...> search these repositories together in the hook, diff and similar
   semindex group remove <name> [dir...]  remove repositories from a group, or the whole group
@@ -399,6 +400,13 @@ async function main(): Promise<void> {
       const threshold = values.threshold ? Number(values.threshold) : undefined
       const r = (await run('pairs', { dirs, threshold })) as Parameters<typeof printPairs>[0]
       out(r, () => printPairs(r, values.limit ? Number(values.limit) : 40))
+      return
+    }
+    case 'register': {
+      const r = await register(cacheDir, absoluteDirs(args))
+      out(r, () => {
+        for (const root of r) console.log(root)
+      })
       return
     }
     case 'forget': {

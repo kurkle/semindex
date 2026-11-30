@@ -26,6 +26,38 @@ function member(commonDir: string, registry: Registry): Member {
   return { commonDir, root, name, indexed: registry.isIndexed(commonDir) }
 }
 
+/**
+ * Opts repositories in to the hook, in every worktree of each, without embedding anything: the hook embeds
+ * what it needs. Writes only when the registry lacks the entry, then reads it back, since another process can
+ * rename its own copy of the registry over this one; a lost update is written again, up to `attempts` times.
+ * Returns each directory's working tree root. A directory outside git fails before anything is written.
+ */
+export async function register(
+  cacheDir: string,
+  dirs: string[],
+  opts: { registry?: Registry; attempts?: number } = {}
+): Promise<string[]> {
+  const repos = dirs.map(repoAt)
+  const registry = opts.registry ?? new Registry(cacheDir)
+  const attempts = opts.attempts ?? 5
+  const registered = (r: RepoInfo) => {
+    const entry = registry.read()[r.commonDir]
+    return entry?.indexed === true && entry.roots.includes(r.root)
+  }
+  for (const r of repos) {
+    for (let attempt = 1; ; attempt++) {
+      registry.add(r.commonDir, r.root, { indexed: true })
+      if (registered(r)) break
+      if (attempt >= attempts) {
+        throw new Error(`${r.root}: the registry kept losing the update after ${attempts} attempts`)
+      }
+      // Out of step with the other writer, so that the next read sees its rename.
+      await new Promise((resolve) => setTimeout(resolve, 10 + Math.random() * 40))
+    }
+  }
+  return repos.map((r) => r.root)
+}
+
 /** Opts a repository out of the hook and takes it out of every group; its cached data stays until gc. */
 export function forget(
   cacheDir: string,

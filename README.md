@@ -49,6 +49,7 @@ the release notes say how.
 
 ```sh
 semindex index ~/code/myrepo           # first run embeds everything (6,000 chunks on an M1 Pro: about 10 minutes)
+semindex register ~/code/myrepo        # the hook acts in it without the up-front embedding; prints its root
 semindex forget ~/code/myrepo          # the hook stops acting in it; cached data stays until gc
 semindex query "split places evenly among classes"
 semindex similar src/lib/places.ts:73  # nearest functions to the one at that line
@@ -79,6 +80,11 @@ the rest of the repo, and with the other members of its groups, with the hook's 
 of a whole branch.
 
 `semindex index` also registers the repository: from then on the hook acts in it, in every worktree.
+`semindex register [dir...]` registers without indexing first and needs no model and no server. The hook's
+first check then embeds the missing vectors in the background, and until that finishes, a check in a
+repository nobody has embedded can miss matches. It fails outside a git working tree and writes the registry only when the repository (or
+that working tree) is new to it; when another process replaced the registry at the same moment, it registers
+again, up to five times.
 `semindex forget [dir]` (default: the current directory) undoes that and takes the repository out of every
 group; what it has in the cache stays until `gc`. `query`, `similar`, `pairs` and `diff` work in any
 repository and index it on demand without registering it.
@@ -149,8 +155,8 @@ name and whitespace. The list goes back to the model as `additionalContext`; whe
 nothing. A repo the server has not loaded
 yet is read from the cache without waiting for missing embeddings, which are then filled in the background.
 
-The hook acts only in repositories indexed with `semindex index` (or added to a group), in any of their
-worktrees. In any other repository it prints nothing, writes nothing to the cache but its line in the event log
+The hook acts only in repositories indexed with `semindex index`, registered with `semindex register` or added
+to a group, in any of their worktrees. In any other repository it prints nothing, writes nothing to the cache but its line in the event log
 and starts no server, so it can be installed once for every repository, in `~/.claude/settings.json`:
 
 ```json
