@@ -32,8 +32,9 @@ interface View {
   repo: RepoInfo
   files: Map<string, FileRef>
   /**
-   * Dirty paths the view took from disk that no hook check has seen yet, each with its HEAD version (null when
-   * HEAD lacks the file). Their first check compares with HEAD, not with what the view already holds.
+   * Dirty paths the view took from disk as no hook check has seen them, each with the version its next check
+   * compares with: the one the last check saw, or HEAD's when no check has seen the file (null when HEAD lacks
+   * it), not what the view already holds.
    */
   unchecked: Map<string, FileRef | null>
   entries: Entry[] | null
@@ -278,11 +279,15 @@ export class Engine {
       stats.chunks += b?.extracted.chunks.length ?? 0
       if (b && b.vectors === null) stats.missingVectors += b.extracted.chunks.length
     }
-    // A dirty path the previous view held at the same blob keeps its mark; any other is new to the hook.
+    // A dirty path is compared on its next check with what the last check saw of it, or with HEAD when no check
+    // has seen it. A path still marked in the previous view keeps its base; one the previous view held as it is
+    // now needs no mark.
     const unchecked = new Map<string, FileRef | null>()
-    for (const [path, base] of head) {
-      const seen = previous?.files.get(path)?.blobId === files.get(path)?.blobId
-      if (!seen || previous?.unchecked.has(path)) unchecked.set(path, base)
+    for (const [path, headRef] of head) {
+      const last = previous?.files.get(path)
+      if (previous?.unchecked.has(path)) unchecked.set(path, previous.unchecked.get(path) ?? null)
+      else if (!last) unchecked.set(path, headRef)
+      else if (last.blobId !== files.get(path)?.blobId) unchecked.set(path, last)
     }
     this.views.set(repo.root, { repo, files, unchecked, entries: null, bm25: null })
     stats.seconds = (performance.now() - t0) / 1000
@@ -309,11 +314,11 @@ export class Engine {
   }
 
   /**
-   * Puts a dirty path the view took from disk back to its HEAD version (or removes it when HEAD lacks it) before
-   * its first check, so that reindexFile reports what changed against HEAD. A HEAD version no view has parsed
-   * is parsed from git.
+   * Puts a dirty path the view took from disk back to the version its check compares with (or removes it when
+   * that is HEAD's and HEAD lacks it), so that reindexFile reports what changed since. A version no view has
+   * parsed is parsed from git.
    */
-  private baseOnHead(root: string, path: string): void {
+  private restoreBase(root: string, path: string): void {
     const view = this.views.get(root)
     if (!view?.unchecked.has(path)) return
     const base = view.unchecked.get(path)
@@ -460,14 +465,14 @@ export class Engine {
 
   /**
    * The hook check for one edited file: functions that are new or changed since the last check of the file, or
-   * since HEAD when the view took the file from disk after it was edited,
+   * since HEAD when no check has seen the file and the view first read it already edited,
    * each with the existing functions at or above the hook threshold, in its own view and in
    * the peers' views.
    */
   async hookCheck(root: string, path: string, peers: Peer[] = []): Promise<HookFinding[]> {
     const cls = classifyPath(path)
     if (!cls || cls.test || cls.lang === 'md' || cls.lang === 'mdx') return []
-    this.baseOnHead(root, path)
+    this.restoreBase(root, path)
     const res = await this.reindexFile(root, path)
     if (!res) return []
     const old = new Set(res.before.map((c) => c.textHash))

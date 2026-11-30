@@ -186,6 +186,19 @@ describe('hook on a view built after the edit', () => {
     await idle(service)
   })
 
+  it('compares a file edited again after its check with that check, not with HEAD', async () => {
+    const { repo, config, service } = await coldServer()
+    writeFiles(repo, { 'src/pages/day.ts': copyOf('splitPlacesPerDay') })
+    expect(await service.hook(page(repo, 'day'), config)).toContain('splitPlacesPerDay')
+    writeFiles(repo, { 'src/pages/day.ts': `${copyOf('splitPlacesPerDay')}\n${copyOf('splitPlacesPerWeek')}` })
+    await service.query(repo, 'places')
+    await service.index(repo)
+    const out = await service.hook(page(repo, 'day'), config)
+    expect(out).toContain('splitPlacesPerWeek (src/pages/day.ts:')
+    expect(out).not.toContain('splitPlacesPerDay (src/pages/day.ts:')
+    await idle(service)
+  })
+
   it('compares with the HEAD version of the file, also when no view held that version', async () => {
     const { repo, config, service } = await coldServer()
     writeFiles(repo, { 'src/pages/day.ts': copyOf('splitPlacesPerDay') })

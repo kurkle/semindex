@@ -148,8 +148,9 @@ only with its exact copies, and for such a short function an exact copy is the s
 name and whitespace. The list goes back to the model as `additionalContext`; when nothing passes, the hook prints
 nothing. A repo the server has not loaded
 yet is read from the cache without waiting for missing embeddings, which are then filled in the background.
-New or changed means since the server's last check of the file, or since HEAD when the server read the file
-from disk already edited (a cold server, several edits checked at once, a `query` or `diff` in between).
+New or changed means since the server's last check of the file, also when the file was edited again and read
+by a `query`, `diff` or background index run before its check; or since HEAD when the server first read the
+file already edited (a cold server, several edits checked at once).
 
 The hook acts only in repositories indexed with `semindex index` (or added to a group), in any of their
 worktrees. In any other repository it prints nothing, writes nothing to the cache but its line in the event log
