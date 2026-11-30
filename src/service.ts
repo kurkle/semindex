@@ -268,7 +268,7 @@ export class Service {
   }
 
   /**
-   * The PostToolUse check, only in a repository indexed with `semindex index`. A working tree seen for the
+   * The PostToolUse check, only in a repository registered (`semindex index`, `register` or `group add`). A working tree seen for the
    * first time is loaded from the cache without embedding, and whatever is missing is embedded in the
    * background, so a hook never waits for a whole repository. The other members of the repository's groups
    * are searched too, loaded the same way.
