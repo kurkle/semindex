@@ -71,7 +71,7 @@ semindex gc                            # drop dependency versions that no indexe
 ```
 
 The commands talk to a resident server (`semindex serve`) that keeps the model and indexes in memory behind a
-unix socket in the cache dir. The first command starts it; it exits after 30 minutes idle. `semindex stop` ends
+unix socket in the cache dir by default. The first command starts it; it exits after 30 minutes idle. `semindex stop` ends
 it; `--local` runs a command in-process instead.
 
 `SEMINDEX_SOCKET_DIR` moves the socket (`serve.sock`) and the server's log (`serve.log`) out of the cache dir,

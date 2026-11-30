@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,14 +28,27 @@ describe('socket directory', () => {
 
   it('gives each long socket dir its own socket in the temp dir', () => {
     const cache = tempDir('semindex-cache-')
-    const long = (n: string) => join(tmpdir(), n.repeat(120))
-    vi.stubEnv('SEMINDEX_SOCKET_DIR', long('a'))
-    const a = socketPath(cache)
-    vi.stubEnv('SEMINDEX_SOCKET_DIR', long('b'))
-    const b = socketPath(cache)
-    expect(a.startsWith(tmpdir())).toBe(true)
-    expect(b.startsWith(tmpdir())).toBe(true)
-    expect(a).not.toBe(b)
+    const inTemp = (dir: string) =>
+      join(tmpdir(), `semindex-${createHash('sha1').update(dir).digest('hex').slice(0, 12)}.sock`)
+    const at = (dir: string) => {
+      vi.stubEnv('SEMINDEX_SOCKET_DIR', dir)
+      return socketPath(cache)
+    }
+    const a = join('/', 'a'.repeat(120))
+    const b = join('/', 'b'.repeat(120))
+    expect(at(a)).toBe(inTemp(a))
+    expect(at(a)).toBe(inTemp(a))
+    expect(at(b)).toBe(inTemp(b))
+    expect(inTemp(a)).not.toBe(inTemp(b))
+  })
+
+  it('moves the socket to the temp dir from a path of 100 bytes', () => {
+    const fits = join('/', 'x'.repeat(87)) // /xxx…/serve.sock is 99 bytes
+    const over = join('/', 'x'.repeat(88)) // 100 bytes
+    vi.stubEnv('SEMINDEX_SOCKET_DIR', fits)
+    expect(socketPath('/cache')).toBe(join(fits, 'serve.sock'))
+    vi.stubEnv('SEMINDEX_SOCKET_DIR', over)
+    expect(socketPath('/cache').startsWith(join(tmpdir(), 'semindex-'))).toBe(true)
   })
 
   it('serves on a socket in SEMINDEX_SOCKET_DIR, making the dir, and leaves none in the cache dir', async () => {
