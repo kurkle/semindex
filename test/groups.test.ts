@@ -255,6 +255,72 @@ describe('hook opt-in', () => {
   })
 })
 
+describe('hook on a view built after the edit', () => {
+  /** A repository one server has indexed, and a second server on the same cache that has not seen it yet. */
+  async function coldServer(files: Record<string, string> = { 'src/lib/places.ts': PLACES }) {
+    const { cache, config, service } = setup()
+    const repo = realpathSync(makeRepo(files))
+    service.register(repo)
+    await service.index(repo)
+    await idle(service)
+    const embedder = new FakeEmbedder()
+    return {
+      repo,
+      config,
+      service: new Service(
+        cache,
+        () => {},
+        async () => embedder
+      ),
+    }
+  }
+
+  const page = (repo: string, name: string) => edit(join(repo, `src/pages/${name}.ts`))
+
+  it('gives each of several checks at once on a cold server its finding', async () => {
+    const { repo, config, service } = await coldServer()
+    const names = ['splitPlacesPerDay', 'splitPlacesPerWeek', 'splitPlacesPerMonth']
+    for (const name of names) writeFiles(repo, { [`src/pages/${name}.ts`]: copyOf(name) })
+    const outs = await Promise.all(names.map((name) => service.hook(page(repo, name), config)))
+    for (const out of outs) expect(out).toContain('distributePlacesAmongClasses')
+    await idle(service)
+  })
+
+  it('compares a dirty file that another request built into the view with HEAD, once', async () => {
+    const { repo, config, service } = await coldServer()
+    writeFiles(repo, { 'src/pages/day.ts': copyOf('splitPlacesPerDay') })
+    await service.query(repo, 'places')
+    await service.index(repo)
+    expect(await service.hook(page(repo, 'day'), config)).toContain('distributePlacesAmongClasses')
+    await service.index(repo)
+    expect(await service.hook(page(repo, 'day'), config)).toBe('')
+    await idle(service)
+  })
+
+  it('compares a file edited again after its check with that check, not with HEAD', async () => {
+    const { repo, config, service } = await coldServer()
+    writeFiles(repo, { 'src/pages/day.ts': copyOf('splitPlacesPerDay') })
+    expect(await service.hook(page(repo, 'day'), config)).toContain('splitPlacesPerDay')
+    writeFiles(repo, { 'src/pages/day.ts': `${copyOf('splitPlacesPerDay')}\n${copyOf('splitPlacesPerWeek')}` })
+    await service.query(repo, 'places')
+    await service.index(repo)
+    const out = await service.hook(page(repo, 'day'), config)
+    expect(out).toContain('splitPlacesPerWeek (src/pages/day.ts:')
+    expect(out).not.toContain('splitPlacesPerDay (src/pages/day.ts:')
+    await idle(service)
+  })
+
+  it('compares with the HEAD version of the file, also when no view held that version', async () => {
+    const { repo, config, service } = await coldServer()
+    writeFiles(repo, { 'src/pages/day.ts': copyOf('splitPlacesPerDay') })
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'day')
+    writeFiles(repo, { 'src/pages/day.ts': `${copyOf('splitPlacesPerDay')}\n${EMAIL}` })
+    expect(await service.hook(page(repo, 'day'), config)).toBe('')
+    await idle(service)
+  })
+})
+
 describe('group config', () => {
   it('adds, removes and resolves members by git common dir', () => {
     let c = addToGroup({ groups: {} }, 'charts', ['/b/.git', '/a/.git'])
