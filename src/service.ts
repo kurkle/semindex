@@ -285,8 +285,6 @@ export class Service {
     return this.request(async () => {
       if (!this.engine.hasView(repo.root) || this.engine.viewHead(repo.root) !== repo.head) {
         const stats = await this.index(repo.root, { embed: false })
-        // The view was built after the edit, so compare the file with its HEAD version.
-        this.engine.resetToHead(repo.root, path)
         if (stats.missingVectors > 0) this.background(repo.root)
       }
       const { peers } = await this.peers(repo, configPath)

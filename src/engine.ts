@@ -31,6 +31,11 @@ export interface Entry {
 interface View {
   repo: RepoInfo
   files: Map<string, FileRef>
+  /**
+   * Dirty paths the view took from disk that no hook check has seen yet, each with its HEAD version (null when
+   * HEAD lacks the file). Their first check compares with HEAD, not with what the view already holds.
+   */
+  unchecked: Map<string, FileRef | null>
   entries: Entry[] | null
   bm25: Bm25 | null
 }
@@ -72,14 +77,22 @@ export interface HookFinding {
 
 const blobKey = (id: string, lang: Lang): string => `${id}.${lang}`
 
-/** The indexable files of a working tree: HEAD's blobs, with dirty and untracked files read from disk. */
-function listFiles(root: string): { files: Map<string, FileRef>; dirty: Map<string, string> } {
+/**
+ * The indexable files of a working tree: HEAD's blobs, with dirty and untracked files read from disk. `head` holds
+ * each path read from disk with its HEAD version, null when HEAD lacks it.
+ */
+function listFiles(root: string): {
+  files: Map<string, FileRef>
+  dirty: Map<string, string>
+  head: Map<string, FileRef | null>
+} {
   const files = new Map<string, FileRef>()
   for (const e of listTree(root)) {
     const cls = classifyPath(e.path)
     if (cls) files.set(e.path, { path: e.path, blobId: e.blobId, lang: cls.lang, test: cls.test })
   }
   const dirty = new Map<string, string>()
+  const head = new Map<string, FileRef | null>()
   const changes = workingChanges(root)
   for (const p of changes.deleted) files.delete(p)
   for (const p of changes.changed) {
@@ -87,10 +100,11 @@ function listFiles(root: string): { files: Map<string, FileRef>; dirty: Map<stri
     const content = cls ? readRegularFile(`${root}/${p}`) : null
     if (!cls || !content) continue
     const blobId = gitBlobId(content)
+    head.set(p, files.get(p) ?? null)
     files.set(p, { path: p, blobId, lang: cls.lang, test: cls.test })
     dirty.set(blobId, content.toString('utf8'))
   }
-  return { files, dirty }
+  return { files, dirty, head }
 }
 
 function readRegularFile(path: string): Buffer | null {
@@ -231,7 +245,7 @@ export class Engine {
     const t0 = performance.now()
     const repo = repoOf(dir)
     if (!repo) throw new Error(`${dir} is not inside a git working tree`)
-    const { files, dirty } = listFiles(repo.root)
+    const { files, dirty, head } = listFiles(repo.root)
     const stats: IndexStats = {
       root: repo.root,
       files: files.size,
@@ -264,7 +278,13 @@ export class Engine {
       stats.chunks += b?.extracted.chunks.length ?? 0
       if (b && b.vectors === null) stats.missingVectors += b.extracted.chunks.length
     }
-    this.views.set(repo.root, { repo, files, entries: null, bm25: null })
+    // A dirty path the previous view held at the same blob keeps its mark; any other is new to the hook.
+    const unchecked = new Map<string, FileRef | null>()
+    for (const [path, base] of head) {
+      const seen = previous?.files.get(path)?.blobId === files.get(path)?.blobId
+      if (!seen || previous?.unchecked.has(path)) unchecked.set(path, base)
+    }
+    this.views.set(repo.root, { repo, files, unchecked, entries: null, bm25: null })
     stats.seconds = (performance.now() - t0) / 1000
     return stats
   }
@@ -289,15 +309,20 @@ export class Engine {
   }
 
   /**
-   * Puts a path of the view back to its HEAD version (or removes it when HEAD lacks it), so that the next
-   * reindexFile reports what changed against HEAD. Used when a view is first built after the edit happened.
+   * Puts a dirty path the view took from disk back to its HEAD version (or removes it when HEAD lacks it) before
+   * its first check, so that reindexFile reports what changed against HEAD. A HEAD version no view has parsed
+   * is parsed from git.
    */
-  resetToHead(root: string, path: string): void {
+  private baseOnHead(root: string, path: string): void {
     const view = this.views.get(root)
-    const cls = classifyPath(path)
-    if (!view || !cls) return
-    const head = listTree(root, 'HEAD', path)[0]
-    if (head) view.files.set(path, { path, blobId: head.blobId, lang: cls.lang, test: cls.test })
+    if (!view?.unchecked.has(path)) return
+    const base = view.unchecked.get(path)
+    view.unchecked.delete(path)
+    if (base && !this.blob(base)) {
+      const content = readBlobs(root, [base.blobId]).get(base.blobId)
+      if (content) this.parse(base, content.toString('utf8'))
+    }
+    if (base) view.files.set(path, base)
     else view.files.delete(path)
     view.entries = null
     view.bm25 = null
@@ -434,13 +459,15 @@ export class Engine {
   }
 
   /**
-   * The hook check for one edited file: functions that are new or changed since the view last saw the file,
+   * The hook check for one edited file: functions that are new or changed since the last check of the file, or
+   * since HEAD when the view took the file from disk after it was edited,
    * each with the existing functions at or above the hook threshold, in its own view and in
    * the peers' views.
    */
   async hookCheck(root: string, path: string, peers: Peer[] = []): Promise<HookFinding[]> {
     const cls = classifyPath(path)
     if (!cls || cls.test || cls.lang === 'md' || cls.lang === 'mdx') return []
+    this.baseOnHead(root, path)
     const res = await this.reindexFile(root, path)
     if (!res) return []
     const old = new Set(res.before.map((c) => c.textHash))
