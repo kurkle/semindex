@@ -188,6 +188,14 @@ describe('register', () => {
     expect(new Registry(cache).isIndexed(common(repo))).toBe(false)
   })
 
+  it('tries five times by default', async () => {
+    const cache = tempDir('semindex-cache-')
+    const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))
+    const registry = new RacedRegistry(cache, 99)
+    await expect(register(cache, [repo], { registry })).rejects.toThrow('after 5 attempts')
+    expect(registry.writes).toBe(5)
+  })
+
   it('registers again when the lost update was a new working tree of a repository already opted in', async () => {
     const cache = tempDir('semindex-cache-')
     const repo = realpathSync(makeRepo({ 'a.ts': EMAIL }))

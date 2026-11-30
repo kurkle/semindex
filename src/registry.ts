@@ -6,7 +6,10 @@ import { writeAtomic } from './store.js'
 export interface RepoEntry {
   /** Working tree roots seen for this repository; gc reads their lockfiles. */
   roots: string[]
-  /** Indexed with `semindex index` (or added to a group): the hook acts in every worktree of it. */
+  /**
+   * Indexed with `semindex index`, registered with `semindex register` or added to a group: the hook acts in
+   * every worktree of it.
+   */
   indexed?: boolean
 }
 

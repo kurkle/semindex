@@ -155,8 +155,8 @@ name and whitespace. The list goes back to the model as `additionalContext`; whe
 nothing. A repo the server has not loaded
 yet is read from the cache without waiting for missing embeddings, which are then filled in the background.
 
-The hook acts only in repositories indexed with `semindex index` (or added to a group), in any of their
-worktrees. In any other repository it prints nothing, writes nothing to the cache but its line in the event log
+The hook acts only in repositories indexed with `semindex index`, registered with `semindex register` or added
+to a group, in any of their worktrees. In any other repository it prints nothing, writes nothing to the cache but its line in the event log
 and starts no server, so it can be installed once for every repository, in `~/.claude/settings.json`:
 
 ```json
