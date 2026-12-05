@@ -1,8 +1,12 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { authorized, MAX_INPUTS, parseRequest, serveEmbeddings, type TokenEmbedder } from '../src/embed-server.js'
-import { MODEL } from '../src/model.js'
+import { isModelCached, MODEL } from '../src/model.js'
+import { defaultCacheDir } from '../src/store.js'
 
 /** Vectors that say where they came from: [1, length of the text] for strings, [2, first id] for id arrays. */
 class Fake implements TokenEmbedder {
@@ -134,4 +138,33 @@ describe('authorized', () => {
   ])('header %s with key %s is %s', (header, key, want) => {
     expect(authorized(header, key)).toBe(want)
   })
+})
+
+/** The command must stay alive after it starts listening: main() ends without exit() for it. Needs the model. */
+describe.skipIf(!isModelCached(defaultCacheDir()))('semindex serve-embeddings', () => {
+  it('keeps listening after startup', async () => {
+    const out = mkdtempSync(join(process.cwd(), 'node_modules', '.embed-server-'))
+    execFileSync('npx', ['tsc', '-p', 'tsconfig.build.json', '--outDir', out], { stdio: 'ignore' })
+    const child = spawn('node', [join(out, 'cli.js'), 'serve-embeddings', '--port', '0'], {
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    try {
+      const url = await new Promise<string>((resolve, reject) => {
+        let log = ''
+        child.stderr.on('data', (d) => {
+          log += String(d)
+          const m = /serving embeddings on (http:\S+)/.exec(log)
+          if (m?.[1]) resolve(m[1])
+        })
+        child.once('exit', () => reject(new Error(`exited early: ${log}`)))
+      })
+      await new Promise((r) => setTimeout(r, 1000))
+      expect(child.exitCode).toBeNull()
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ model: MODEL.id, input: [[1, 2]] }) })
+      expect(res.status).toBe(200)
+    } finally {
+      child.kill()
+      rmSync(out, { recursive: true, force: true })
+    }
+  }, 120_000)
 })

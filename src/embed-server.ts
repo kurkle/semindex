@@ -104,7 +104,7 @@ export function serveEmbeddings(
   let chain: Promise<unknown> = Promise.resolve()
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
     const next = chain.then(job, job)
-    chain = next.catch(() => {})
+    chain = next
     return next
   }
   const server = createServer(async (req, res) => {
