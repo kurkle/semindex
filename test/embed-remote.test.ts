@@ -94,6 +94,28 @@ describe('RemoteEmbedder without a model', () => {
       server.close()
     }
   })
+
+  it('sends at most 256 inputs per request', async () => {
+    const sizes: number[] = []
+    const { server, url } = await listen((req, res) => {
+      let text = ''
+      req.on('data', (c) => {
+        text += c
+      })
+      req.on('end', () => {
+        const input: number[][] = JSON.parse(text).input
+        sizes.push(input.length)
+        res.end(JSON.stringify({ data: input.map((_, index) => ({ index, embedding: new Array(768).fill(0) })) }))
+      })
+    })
+    try {
+      const out = await new RemoteEmbedder(stub, url).embed(new Array(300).fill('x'))
+      expect(out).toHaveLength(300)
+      expect(sizes).toEqual([256, 44])
+    } finally {
+      server.close()
+    }
+  })
 })
 
 describe.skipIf(!cached)('RemoteEmbedder against serveEmbeddings', () => {
