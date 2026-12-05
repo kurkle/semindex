@@ -14,3 +14,10 @@ export function parseFileSpec(spec: string, cwd = process.cwd()): { file: string
   const file = resolve(cwd, m?.[1] ?? spec)
   return m?.[2] ? { file, line: Number(m[2]) } : { file }
 }
+
+/** A TCP port from a command-line string: decimal digits only, 0 to 65535 (`Number('')` would be 0). */
+export function parsePort(text: string): number {
+  const port = /^\d+$/.test(text) ? Number(text) : NaN
+  if (!(port <= 65535)) throw new Error('--port must be an integer from 0 to 65535')
+  return port
+}
