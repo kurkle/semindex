@@ -491,7 +491,7 @@ function exit(code: number): void {
 
 main().then(
   () => {
-    if (!['serve', 'serve-embeddings'].includes(process.argv[2] ?? '')) exit(Number(process.exitCode ?? 0))
+    if (process.argv[2] !== 'serve') exit(Number(process.exitCode ?? 0))
   },
   (e: unknown) => {
     console.error(`semindex: ${e instanceof Error ? e.message : String(e)}`)
