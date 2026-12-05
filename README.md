@@ -44,6 +44,8 @@ npm link          # puts `semindex` on PATH
 
 The model (548 MB) downloads on first use from this repository's release `model-coderankembed-onnx-fp32-1` and
 is checked against pinned sha256 hashes. `SEMINDEX_MODEL_DIR` points at an already downloaded copy instead.
+With `SEMINDEX_EMBED_URL` set (see below) a client needs no `model.onnx`: only the two tokenizer files (a few MB)
+download.
 
 The model is [nomic-ai/CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed) (MIT) exported to ONNX;
 the release notes say how.
@@ -91,6 +93,16 @@ limit) or an array of 1 to 510 token ids (embedded as given, not re-tokenized), 
 4 MB per body. The answer is `{"data": [{"index", "embedding"}, ...]}` in input order. Another model name or a
 malformed request gets 400. When `SEMINDEX_EMBED_KEY` is set, a request without `Authorization: Bearer <key>`
 gets 401; unset, any local process can use the port.
+
+**Embedding through that endpoint.** With `SEMINDEX_EMBED_URL` set (for example `http://127.0.0.1:8089`), every
+command and the hook embed through `<URL>/v1/embeddings` instead of loading `model.onnx`, so **they make requests to
+that URL**: text is split and the query prefix added in the client, and the endpoint gets token ids only, with the
+model id. `SEMINDEX_EMBED_KEY`, when set, is sent as `Authorization: Bearer <key>` (and is the key
+`serve-embeddings` requires). Vectors stay stored under the same model id, so a cache embedded locally stays valid.
+There is no fallback: if the endpoint is unreachable, answers with a non-2xx status or sends a malformed body, the
+command prints an error naming the URL and exits non-zero, and the hook stays silent (exit 0) and logs the error in
+`events.jsonl`. A resident server keeps the embedder it loaded: run `semindex stop` after setting or changing the
+URL.
 
 `diff` compares every function added or changed since the branch left the base (dirty files included) with
 the rest of the repo, and with the other members of its groups, with the hook's thresholds; it suits a review

@@ -1,6 +1,9 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { OnnxEmbedder } from '../src/embed.js'
-import { isModelCached, modelDir } from '../src/model.js'
+import { ensureModel, ensureTokenizer, isModelCached, modelDir, TOKENIZER_FILES } from '../src/model.js'
 import { defaultCacheDir } from '../src/store.js'
 
 const cache = defaultCacheDir()
@@ -26,4 +29,21 @@ describe.skipIf(!isModelCached(cache))('CodeRankEmbed', () => {
     const [parts] = await e.embed([long])
     expect(parts?.length).toBeGreaterThan(1)
   }, 120_000)
+})
+
+describe('ensureTokenizer', () => {
+  it('needs only the two tokenizer files, and names what SEMINDEX_MODEL_DIR lacks', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'semindex-tok-'))
+    const old = process.env.SEMINDEX_MODEL_DIR
+    process.env.SEMINDEX_MODEL_DIR = dir
+    try {
+      await expect(ensureTokenizer(dir)).rejects.toThrow('lacks tokenizer.json, tokenizer_config.json')
+      for (const f of TOKENIZER_FILES) writeFileSync(join(dir, f), '{}')
+      expect(await ensureTokenizer(dir)).toBe(dir)
+      await expect(ensureModel(dir)).rejects.toThrow('lacks model.onnx')
+    } finally {
+      if (old === undefined) delete process.env.SEMINDEX_MODEL_DIR
+      else process.env.SEMINDEX_MODEL_DIR = old
+    }
+  })
 })
