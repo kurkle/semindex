@@ -6,8 +6,11 @@ the npm dependencies a repo's lockfile pins, to look up a dependency's API at th
 rank the functions a dependency upgrade may touch. Indexing and queries run on the local machine.
 
 - **Code**: functions, methods and arrow functions bound to a name, from `.ts`, `.tsx`, `.js`, `.jsx` (TypeScript
-  compiler API), each with an AST hash that ignores names, literals, types and JSDoc. Tests and mocks are indexed
-  but kept out of production comparisons; generated and vendored files are skipped.
+  compiler API) and top-level functions and methods from `.go` (a small lexer-based extractor, not the Go
+  toolchain), each with an AST hash that ignores names, literals, types and JSDoc. Tests and mocks (including
+  `_test.go` files and `testdata/` directories) are indexed but kept out of production comparisons; generated and
+  vendored files are skipped, and a Go file is generated when a `// Code generated ... DO NOT EDIT.` line comes
+  before its `package` clause.
 - **Docs**: Markdown and MDX, one chunk per heading section.
 - **Embeddings**: CodeRankEmbed (137M parameters, MIT) through ONNX Runtime on the CPU. Search is hybrid: BM25
   and embedding cosine fused by reciprocal rank.

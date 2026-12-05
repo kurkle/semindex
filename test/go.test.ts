@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { extractGo } from '../src/extract/go.js'
 
@@ -108,5 +109,26 @@ describe('extractGo declarations and hashing', () => {
     const c = extractGo('a.go', 'func F() { return; }')[0]
     expect(a?.astHash).toBe(b?.astHash)
     expect(a?.astHash).not.toBe(c?.astHash)
+  })
+})
+
+describe('Go fixtures', () => {
+  const read = (f: string): string => readFileSync(new URL(`./fixtures/go/${f}`, import.meta.url), 'utf8')
+
+  it('extracts the function, the pointer-receiver method and the renamed copy', () => {
+    const chunks = extractGo('sum.go', read('sum.go'))
+    expect(chunks.map((c) => [c.name, c.line, c.endLine, c.exported])).toEqual([
+      ['Total', 6, 12, true],
+      ['Sum.Add', 15, 18, true],
+      ['sumCopy', 20, 26, false],
+    ])
+    const [total, add, copy] = chunks
+    expect(total?.calls).toEqual(['ToUpper'])
+    expect(total?.uses).toEqual(['strings:ToUpper'])
+    expect(add?.calls).toEqual(['log'])
+    expect(add?.uses).toBeUndefined()
+    expect(copy?.uses).toEqual(['strings:ToUpper'])
+    expect(copy?.astHash).toBe(total?.astHash)
+    expect(copy?.astHash).not.toBe(add?.astHash)
   })
 })

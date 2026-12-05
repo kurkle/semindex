@@ -1,4 +1,6 @@
-export type Lang = 'ts' | 'tsx' | 'js' | 'jsx' | 'md' | 'mdx'
+import { normalizeNewlines } from '../hash.js'
+
+export type Lang = 'ts' | 'tsx' | 'js' | 'jsx' | 'go' | 'md' | 'mdx'
 
 export interface FileClass {
   lang: Lang
@@ -15,6 +17,7 @@ const LANGS: Record<string, Lang> = {
   '.mjs': 'js',
   '.cjs': 'js',
   '.jsx': 'jsx',
+  '.go': 'go',
   '.md': 'md',
   '.mdx': 'mdx',
 }
@@ -26,7 +29,7 @@ const SKIP_PATH =
 const SKIP_FILE = /(\.d\.[cm]?ts|\.min\.js|\.bundle\.js|-lock\.json|\.map)$/
 
 const TEST_PATH =
-  /(\.(test|spec|stories)\.[cm]?[jt]sx?$)|(^|\/)(__tests__|__mocks__|__mockData__|__fixtures__|test|tests|e2e|fixtures|test-utils)\//
+  /(\.(test|spec|stories)\.[cm]?[jt]sx?$)|(_test\.go$)|(^|\/)(testdata)\/|(^|\/)(__tests__|__mocks__|__mockData__|__fixtures__|test|tests|e2e|fixtures|test-utils)\//
 
 export function classifyPath(path: string): FileClass | null {
   const dot = path.lastIndexOf('.')
@@ -34,6 +37,34 @@ export function classifyPath(path: string): FileClass | null {
   if (!lang) return null
   if (SKIP_PATH.test(path) || SKIP_FILE.test(path)) return null
   return { lang, test: TEST_PATH.test(path) || /(^|\/)test-utils\.[jt]sx?$/.test(path) }
+}
+
+/**
+ * Go marks a generated file with a `// Code generated ... DO NOT EDIT.` line before the `package` clause.
+ * The same words in a comment elsewhere do not count.
+ */
+export function isGeneratedGo(text: string): boolean {
+  // trim() removes a leading BOM; CR-only files need the newline normalization.
+  const lines = normalizeNewlines(text).split('\n')
+  let block = false
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (block) {
+      if (line.includes('*/')) block = false
+      continue
+    }
+    if (line === '') continue
+    if (line.startsWith('//')) {
+      if (/^\/\/ Code generated .* DO NOT EDIT\.$/.test(line)) return true
+      continue
+    }
+    if (line.startsWith('/*')) {
+      block = !line.includes('*/')
+      continue
+    }
+    return false
+  }
+  return false
 }
 
 /**
