@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { parseArgs } from 'node:util'
-import { absoluteDirs, parseFileSpec } from './args.js'
+import { absoluteDirs, parseFileSpec, parsePort } from './args.js'
 import { call } from './client.js'
 import { defaultConfigPath } from './config.js'
 import type { DepHit, DepsStats, UpgradeReport } from './deps/deps.js'
@@ -288,9 +288,7 @@ async function main(): Promise<void> {
     return
   }
   if (cmd === 'serve-embeddings') {
-    const port = values.port === undefined ? 8089 : Number(values.port)
-    if (!Number.isInteger(port) || port < 0 || port > 65535)
-      throw new Error('--port must be an integer from 0 to 65535')
+    const port = values.port === undefined ? 8089 : parsePort(values.port)
     const log = (m: string) => console.error(m)
     const embedder = await OnnxEmbedder.load(await ensureModel(cacheDir, log))
     const server = await serveEmbeddings(embedder, { port, key: process.env.SEMINDEX_EMBED_KEY || undefined })

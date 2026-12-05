@@ -90,10 +90,9 @@ describe('serveEmbeddings', () => {
   })
 
   it('answers 404 for another path', async () => {
-    const post = await start(new Fake())
+    await start(new Fake())
     const { port } = (server as Server).address() as AddressInfo
     expect((await fetch(`http://127.0.0.1:${port}/other`, { method: 'POST', body: '{}' })).status).toBe(404)
-    expect(post).toBeTruthy()
   })
 
   it('answers 400 for malformed JSON', async () => {
