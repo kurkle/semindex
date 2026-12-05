@@ -1,8 +1,9 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { OnnxEmbedder, TextSplitter } from '../src/embed.js'
 import { RemoteEmbedder } from '../src/embed-remote.js'
@@ -209,11 +210,17 @@ describe.skipIf(!cached)('semindex with SEMINDEX_EMBED_URL unreachable', () => {
       res.end('{}')
     })
     try {
-      const run = spawnSync('node', [join(out, 'cli.js'), 'index', repo, '--local', '--cache', cacheDir], {
-        env: { ...env, SEMINDEX_EMBED_URL: live, SEMINDEX_EMBED_KEY: 'k' },
-        encoding: 'utf8',
-      })
-      expect(run.status).not.toBe(0)
+      const run = await promisify(execFile)(
+        'node',
+        [join(out, 'cli.js'), 'index', repo, '--local', '--cache', cacheDir],
+        {
+          env: { ...env, SEMINDEX_EMBED_URL: live, SEMINDEX_EMBED_KEY: 'k' },
+        }
+      ).then(
+        () => 0,
+        (e: { code?: number }) => e.code ?? 1
+      )
+      expect(run).not.toBe(0)
       expect(seen).toContain('Bearer k')
     } finally {
       server.close()
