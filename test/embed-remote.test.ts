@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import { OnnxEmbedder, TextSplitter } from '../src/embed.js'
 import { RemoteEmbedder } from '../src/embed-remote.js'
 import { serveEmbeddings } from '../src/embed-server.js'
 import { readEvents } from '../src/events.js'
-import { isModelCached, MODEL, modelDir, TOKENIZER_FILES } from '../src/model.js'
+import { isModelCached, MODEL, modelDir } from '../src/model.js'
 import { defaultCacheDir } from '../src/store.js'
 import { makeRepo, tempDir, writeFiles } from './helpers.js'
 
@@ -119,6 +119,42 @@ describe('RemoteEmbedder without a model', () => {
   })
 })
 
+describe('RemoteEmbedder against the real endpoint with a fake model', () => {
+  let server: Server
+  let url: string
+  const fake = {
+    dims: MODEL.dims,
+    embed: async () => [],
+    embedTokens: async (parts: number[][]) => parts.map(() => new Float32Array(MODEL.dims)),
+  }
+
+  beforeAll(async () => {
+    server = await serveEmbeddings(fake, { port: 0, key: 'secret' }, () => {})
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  })
+  afterAll(() => server?.close())
+
+  it('reports a missing key as a 401 naming the URL', async () => {
+    await expect(new RemoteEmbedder(stub, url).embed(['x'])).rejects.toThrow(`embedding endpoint ${url}: HTTP 401`)
+  })
+
+  it('gets the 400 the stub above copies for another model name', async () => {
+    const res = await fetch(`${url}/v1/embeddings`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer secret' },
+      body: JSON.stringify({ model: 'other', input: [[1]] }),
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: { message: `model must be ${MODEL.id}` } })
+  })
+
+  it('embeds token ids with the right key', async () => {
+    const out = await new RemoteEmbedder(stub, url, 'secret').embed(['x'])
+    expect(out).toHaveLength(1)
+    expect(out[0]?.[0]).toHaveLength(MODEL.dims)
+  })
+})
+
 describe.skipIf(!cached)('RemoteEmbedder against serveEmbeddings', () => {
   let onnx: OnnxEmbedder
   let server: Server
@@ -149,29 +185,13 @@ describe.skipIf(!cached)('RemoteEmbedder against serveEmbeddings', () => {
     },
     120_000
   )
-
-  it('reports a missing key as a 401 naming the URL', async () => {
-    await expect(new RemoteEmbedder(splitter(), url).embed(['x'])).rejects.toThrow(
-      `embedding endpoint ${url}: HTTP 401`
-    )
-  })
-
-  it('gets the 400 the stub above copies for another model name', async () => {
-    const res = await fetch(`${url}/v1/embeddings`, {
-      method: 'POST',
-      headers: { authorization: 'Bearer secret' },
-      body: JSON.stringify({ model: 'other', input: [[1]] }),
-    })
-    expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({ error: { message: `model must be ${MODEL.id}` } })
-  })
 })
 
 /**
  * The built CLI with the endpoint down: a command fails and says which URL, the hook stays silent and logs it.
- * Needs the tokenizer files (the model need not be there: only they are read).
+ * Uses a tiny tokenizer fixture, so it needs neither the model nor a download.
  */
-describe.skipIf(!cached)('semindex with SEMINDEX_EMBED_URL unreachable', () => {
+describe('semindex with SEMINDEX_EMBED_URL unreachable', () => {
   let out: string
   let env: NodeJS.ProcessEnv
   let repo: string
@@ -181,11 +201,13 @@ describe.skipIf(!cached)('semindex with SEMINDEX_EMBED_URL unreachable', () => {
   beforeAll(async () => {
     out = mkdtempSync(join(process.cwd(), 'node_modules', '.embed-remote-'))
     execFileSync('npx', ['tsc', '-p', 'tsconfig.build.json', '--outDir', out], { stdio: 'ignore' })
-    const tok = join(out, 'tok')
-    mkdirSync(tok)
-    for (const f of TOKENIZER_FILES) copyFileSync(join(modelDir(cache), f), join(tok, f))
     url = await deadUrl()
-    env = { ...process.env, SEMINDEX_MODEL_DIR: tok, SEMINDEX_EMBED_URL: url, SEMINDEX_CACHE: cacheDir }
+    env = {
+      ...process.env,
+      SEMINDEX_MODEL_DIR: join(process.cwd(), 'test', 'fixtures', 'tokenizer'),
+      SEMINDEX_EMBED_URL: url,
+      SEMINDEX_CACHE: cacheDir,
+    }
     repo = makeRepo({ 'src/a.ts': 'export function a(x: number) { return x + 1 }\n' })
     writeFiles(repo, {
       'src/b.ts': 'export function sumAll(xs: number[]) { let t = 0; for (const x of xs) t += x; return t }\n',
