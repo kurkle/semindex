@@ -201,6 +201,25 @@ describe.skipIf(!cached)('semindex with SEMINDEX_EMBED_URL unreachable', () => {
     expect(r.stderr).toContain(url)
   }, 120_000)
 
+  it('sends SEMINDEX_EMBED_KEY as a bearer token', async () => {
+    const seen: (string | undefined)[] = []
+    const { server, url: live } = await listen((req, res) => {
+      seen.push(req.headers.authorization)
+      res.writeHead(500)
+      res.end('{}')
+    })
+    try {
+      const run = spawnSync('node', [join(out, 'cli.js'), 'index', repo, '--local', '--cache', cacheDir], {
+        env: { ...env, SEMINDEX_EMBED_URL: live, SEMINDEX_EMBED_KEY: 'k' },
+        encoding: 'utf8',
+      })
+      expect(run.status).not.toBe(0)
+      expect(seen).toContain('Bearer k')
+    } finally {
+      server.close()
+    }
+  }, 120_000)
+
   it('keeps the hook silent, exits 0 and logs the failure', () => {
     expect(cli(['register', repo]).status).toBe(0)
     const input = JSON.stringify({
