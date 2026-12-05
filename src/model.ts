@@ -26,22 +26,40 @@ export function modelDir(cacheDir: string): string {
   return process.env.SEMINDEX_MODEL_DIR ?? join(cacheDir, 'models', MODEL.slug)
 }
 
+/** The two files the tokenizer needs; a client that embeds through an endpoint downloads only these. */
+export const TOKENIZER_FILES = ['tokenizer.json', 'tokenizer_config.json']
+
+function hasFiles(dir: string, files: string[]): boolean {
+  return files.every((f) => existsSync(join(dir, f)))
+}
+
 export function isModelCached(cacheDir: string): boolean {
-  const dir = modelDir(cacheDir)
-  return Object.keys(MODEL.files).every((f) => existsSync(join(dir, f)))
+  return hasFiles(modelDir(cacheDir), Object.keys(MODEL.files))
 }
 
 function sha256File(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
-/** Downloads the model files from the public release once, each checked against its pinned sha256. */
-export async function ensureModel(cacheDir: string, log: (msg: string) => void = () => {}): Promise<string> {
+/**
+ * Downloads the given model files (default: all) from the public release once, each checked against its pinned
+ * sha256.
+ */
+export async function ensureModel(
+  cacheDir: string,
+  log: (msg: string) => void = () => {},
+  files: string[] = Object.keys(MODEL.files)
+): Promise<string> {
   const dir = modelDir(cacheDir)
-  if (isModelCached(cacheDir)) return dir
-  if (process.env.SEMINDEX_MODEL_DIR) throw new Error(`SEMINDEX_MODEL_DIR=${dir} lacks the model files`)
+  if (hasFiles(dir, files)) return dir
+  if (process.env.SEMINDEX_MODEL_DIR) {
+    const missing = files.filter((f) => !existsSync(join(dir, f)))
+    throw new Error(`SEMINDEX_MODEL_DIR=${dir} lacks ${missing.join(', ')}`)
+  }
   mkdirSync(dir, { recursive: true })
-  for (const [name, sha] of Object.entries(MODEL.files)) {
+  for (const name of files) {
+    const sha = MODEL.files[name]
+    if (!sha) throw new Error(`${name} is not a file of the model`)
     const target = join(dir, name)
     if (existsSync(target)) continue
     log(`semindex: downloading ${name}`)
@@ -57,4 +75,9 @@ export async function ensureModel(cacheDir: string, log: (msg: string) => void =
     renameSync(part, target)
   }
   return dir
+}
+
+/** Downloads only the tokenizer files, for a client that embeds through `SEMINDEX_EMBED_URL`. */
+export function ensureTokenizer(cacheDir: string, log: (msg: string) => void = () => {}): Promise<string> {
+  return ensureModel(cacheDir, log, TOKENIZER_FILES)
 }

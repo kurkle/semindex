@@ -43,6 +43,7 @@ const HELP = `semindex: local semantic index of code and docs
 
 Options: --package NAME limits --deps to one dependency (repeatable); --json prints JSON.
 --local runs in this process instead of the server; --cache DIR (or SEMINDEX_CACHE) sets the cache.
+SEMINDEX_EMBED_URL (with SEMINDEX_EMBED_KEY) embeds through that endpoint instead of the local model; run semindex stop after setting it.
 Groups are kept in $XDG_CONFIG_HOME/semindex/config.json (default ~/.config/semindex/config.json).`
 
 const NOT_PROOF = 'No match is not proof that no duplicate exists: the index finds leads, it does not rule copies out.'

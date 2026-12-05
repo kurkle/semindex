@@ -4,12 +4,13 @@ import { defaultConfigPath, groupPeers, readConfig } from './config.js'
 import { PEER_REFRESH_MS } from './constants.js'
 import { type DepHit, Deps, type DepsStats, type UpgradeReport } from './deps/deps.js'
 import { DepStore } from './deps/store.js'
-import { type Embedder, OnnxEmbedder } from './embed.js'
+import { type Embedder, OnnxEmbedder, TextSplitter } from './embed.js'
+import { RemoteEmbedder } from './embed-remote.js'
 import { Engine, type HookFinding, type IndexStats, type Peer } from './engine.js'
 import { classifyPath } from './extract/index.js'
 import { mainWorktree, mergeBase, type RepoInfo, repoOf } from './git.js'
 import { type HookInput, hookFilePath, hookInputSkip, hookOutput } from './hook.js'
-import { ensureModel, MODEL } from './model.js'
+import { ensureModel, ensureTokenizer, MODEL } from './model.js'
 import { Registry } from './registry.js'
 import { Store } from './store.js'
 
@@ -62,6 +63,19 @@ export interface PairRow {
   b: { repo: string; path: string; line: number; name: string }
 }
 
+/**
+ * The embedder a service loads: with `SEMINDEX_EMBED_URL` set, one that asks that endpoint (only the tokenizer
+ * files are needed here), otherwise the local model.
+ */
+function defaultLoader(cacheDir: string, log: (msg: string) => void): () => Promise<Embedder> {
+  return async () => {
+    const url = process.env.SEMINDEX_EMBED_URL
+    if (!url) return OnnxEmbedder.load(await ensureModel(cacheDir, log))
+    const splitter = TextSplitter.load(await ensureTokenizer(cacheDir, log))
+    return new RemoteEmbedder(splitter, url, process.env.SEMINDEX_EMBED_KEY || undefined)
+  }
+}
+
 /** The operations behind the CLI, run in the resident server or in-process with --local. */
 export class Service {
   readonly engine: Engine
@@ -83,7 +97,7 @@ export class Service {
   constructor(
     readonly cacheDir: string,
     private readonly log: (msg: string) => void = () => {},
-    loadEmbedder: () => Promise<Embedder> = async () => OnnxEmbedder.load(await ensureModel(cacheDir, log))
+    loadEmbedder: () => Promise<Embedder> = defaultLoader(cacheDir, log)
   ) {
     const store = new Store(cacheDir, MODEL.slug)
     this.engine = new Engine(store, loadEmbedder, log)
