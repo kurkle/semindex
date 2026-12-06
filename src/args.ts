@@ -21,3 +21,21 @@ export function parsePort(text: string): number {
   if (!(port <= 65535)) throw new Error('--port must be an integer from 0 to 65535')
   return port
 }
+
+/** A listening address from a command-line string; an empty one is refused, not taken as "all interfaces". */
+export function parseHost(text: string): string {
+  if (text.trim() === '') throw new Error('--host needs an address')
+  return text
+}
+
+/** The options of `serve-embeddings`: port 8089 and host 127.0.0.1 unless given, the key from SEMINDEX_EMBED_KEY. */
+export function embedServerOptions(
+  values: { port?: string; host?: string },
+  env: NodeJS.ProcessEnv
+): { port: number; host: string; key?: string } {
+  return {
+    port: values.port === undefined ? 8089 : parsePort(values.port),
+    host: values.host === undefined ? '127.0.0.1' : parseHost(values.host),
+    key: env.SEMINDEX_EMBED_KEY || undefined,
+  }
+}

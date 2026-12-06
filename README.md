@@ -85,14 +85,16 @@ for a cache that several hosts share: each host sets a directory of its own, so 
 socket. One socket dir serves one cache: a command with another `--cache` and the same socket dir talks to the
 server already running there.
 
-`semindex serve-embeddings --port N` (default 8089; 0 picks a free port) **opens a listening port**: an
+`semindex serve-embeddings --port N [--host ADDR]` (default 8089; 0 picks a free port) **opens a listening port**: an
 OpenAI-compatible `POST /v1/embeddings` that embeds with the local model, so many short-lived processes can share
-one loaded model. It binds to loopback (127.0.0.1) only, never to another interface. The body is
+one loaded model. It binds to loopback (127.0.0.1) unless `--host ADDR` names another interface (for example
+`0.0.0.0` in a container behind a Service); set `SEMINDEX_EMBED_KEY` when it does, or the command logs a warning
+that the port is open without a key, and starts anyway. An empty `--host` is refused. The body is
 `{"model": "<the model id>", "input": [...]}`; each input is a string (embedded as one part, cut at the model's
 limit) or an array of 1 to 510 token ids (embedded as given, not re-tokenized), at most 256 inputs per request and
 4 MB per body. The answer is `{"data": [{"index", "embedding"}, ...]}` in input order. Another model name or a
 malformed request gets 400. When `SEMINDEX_EMBED_KEY` is set, a request without `Authorization: Bearer <key>`
-gets 401; unset, any local process can use the port.
+gets 401, on any host; unset, any process that can reach the port can use it.
 
 **Embedding through that endpoint.** With `SEMINDEX_EMBED_URL` set (for example `http://127.0.0.1:8089`), every
 command and the hook embed through `<URL>/v1/embeddings` instead of loading `model.onnx`, so **they make requests to

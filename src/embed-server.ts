@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { MAX_TOKENS } from './constants.js'
 import type { Embedder } from './embed.js'
 import { MODEL } from './model.js'
@@ -91,13 +92,31 @@ async function embedInputs(embedder: TokenEmbedder, inputs: Input[]): Promise<Fl
   return inputs.map((i) => (typeof i === 'string' ? fromStrings[s++] : fromIds[t++]) as Float32Array)
 }
 
+/** True for an address only this machine can reach: 127.0.0.0/8, ::1 or `localhost`. */
+export function isLoopback(host: string): boolean {
+  return host === 'localhost' || host === '::1' || /^127\.\d+\.\d+\.\d+$/.test(host)
+}
+
+/** The endpoint URL of a listening server; an IPv6 address goes in brackets, as a URL needs. */
+export function endpointUrl(a: AddressInfo): string {
+  const host = a.family === 'IPv6' ? `[${a.address}]` : a.address
+  return `http://${host}:${a.port}/v1/embeddings`
+}
+
+/** The warning for a port open beyond this machine with no key, or undefined when there is none to give. */
+export function keylessWarning(host: string, key: string | undefined): string | undefined {
+  if (key || isLoopback(host)) return undefined
+  return `semindex: warning: listening on ${host} without SEMINDEX_EMBED_KEY, so anyone who can reach the port can use it`
+}
+
 /**
- * Serves `POST /v1/embeddings` (OpenAI-compatible) on 127.0.0.1 only. With a `key`, requests need it as a bearer
- * token. Resolves once the server is listening; port 0 picks a free port.
+ * Serves `POST /v1/embeddings` (OpenAI-compatible) on `host`, 127.0.0.1 unless another is given. With a `key`,
+ * requests need it as a bearer token; on a host other than loopback without one, it logs a warning once.
+ * Resolves once the server is listening; port 0 picks a free port.
  */
 export function serveEmbeddings(
   embedder: TokenEmbedder,
-  opts: { port: number; key?: string },
+  opts: { port: number; host?: string; key?: string },
   log: (msg: string) => void = (m) => console.error(m)
 ): Promise<Server> {
   // The model runs one request at a time; a failed job must not stop the ones queued behind it.
@@ -126,6 +145,11 @@ export function serveEmbeddings(
   })
   return new Promise((resolve, reject) => {
     server.once('error', reject)
-    server.listen(opts.port, '127.0.0.1', () => resolve(server))
+    const host = opts.host ?? '127.0.0.1'
+    server.listen(opts.port, host, () => {
+      const warning = keylessWarning(host, opts.key)
+      if (warning) log(warning)
+      resolve(server)
+    })
   })
 }
