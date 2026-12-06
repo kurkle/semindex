@@ -217,29 +217,38 @@ describe('serveEmbeddings on another host', () => {
 
 /** The command must stay alive after it starts listening: main() ends without exit() for it. Needs the model. */
 describe.skipIf(!isModelCached(defaultCacheDir()))('semindex serve-embeddings', () => {
-  it('keeps listening after startup', async () => {
-    const out = mkdtempSync(join(process.cwd(), 'node_modules', '.embed-server-'))
-    execFileSync('npx', ['tsc', '-p', 'tsconfig.build.json', '--outDir', out], { stdio: 'ignore' })
-    const child = spawn('node', [join(out, 'cli.js'), 'serve-embeddings', '--port', '0'], {
-      stdio: ['ignore', 'ignore', 'pipe'],
-    })
-    try {
-      const url = await new Promise<string>((resolve, reject) => {
-        let log = ''
-        child.stderr.on('data', (d) => {
-          log += String(d)
-          const m = /serving embeddings on (http:\S+)/.exec(log)
-          if (m?.[1]) resolve(m[1])
-        })
-        child.once('exit', () => reject(new Error(`exited early: ${log}`)))
+  it.each([
+    [[], 'http://127.0.0.1:'],
+    [['--host', '0.0.0.0'], 'http://0.0.0.0:'],
+  ])(
+    'keeps listening after startup with %j, and logs the URL it listens on',
+    async (hostArgs, prefix) => {
+      const out = mkdtempSync(join(process.cwd(), 'node_modules', '.embed-server-'))
+      execFileSync('npx', ['tsc', '-p', 'tsconfig.build.json', '--outDir', out], { stdio: 'ignore' })
+      const child = spawn('node', [join(out, 'cli.js'), 'serve-embeddings', '--port', '0', ...hostArgs], {
+        stdio: ['ignore', 'ignore', 'pipe'],
       })
-      await new Promise((r) => setTimeout(r, 1000))
-      expect(child.exitCode).toBeNull()
-      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ model: MODEL.id, input: [[1, 2]] }) })
-      expect(res.status).toBe(200)
-    } finally {
-      child.kill()
-      rmSync(out, { recursive: true, force: true })
-    }
-  }, 120_000)
+      try {
+        const url = await new Promise<string>((resolve, reject) => {
+          let log = ''
+          child.stderr.on('data', (d) => {
+            log += String(d)
+            const m = /serving embeddings on (http:\S+)/.exec(log)
+            if (m?.[1]) resolve(m[1])
+          })
+          child.once('exit', () => reject(new Error(`exited early: ${log}`)))
+        })
+        await new Promise((r) => setTimeout(r, 1000))
+        expect(child.exitCode).toBeNull()
+        expect(url.startsWith(prefix)).toBe(true)
+        const local = url.replace('0.0.0.0', '127.0.0.1')
+        const res = await fetch(local, { method: 'POST', body: JSON.stringify({ model: MODEL.id, input: [[1, 2]] }) })
+        expect(res.status).toBe(200)
+      } finally {
+        child.kill()
+        rmSync(out, { recursive: true, force: true })
+      }
+    },
+    120_000
+  )
 })
