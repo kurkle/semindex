@@ -184,6 +184,6 @@ describe('Go files', () => {
   })
 
   it('bump the extractor version', () => {
-    expect(EXTRACTOR_VERSION).toBe(4)
+    expect(EXTRACTOR_VERSION).toBe(5)
   })
 })

@@ -67,6 +67,30 @@ describe('extractGo', () => {
     expect(extractGo('a.go', src)[0]?.calls).toEqual(['b', 'c', 'z'])
   })
 
+  it.each([
+    ['[]byte(x)', []],
+    ['[]T(nil)', []],
+    ['map[K]V(m)', []],
+    ['[]*T(x)', []],
+    ['[]pkg.T(x)', []],
+    ['chan int(x)', []],
+    ['chan<- int(x)', []],
+    ['_ = []int{1}[i] * F(y)', ['F']],
+    ['[][]byte(x)', []],
+    ['map[K][]V(m)', []],
+    ['[4][]T(x)', []],
+    ['F[T]()', ['F']],
+    ['F[K, V](x)', ['F']],
+    ['pkg.F[T](x)', ['F']],
+    ['F[G[int]](x)', ['F']],
+    ['byte(x)', ['byte']],
+    ['a[i](x)', ['a']],
+    ['_ = a[i] * T(y)', ['T']],
+  ])('reads %s as the calls %j', (expr, calls) => {
+    const src = `func Foo() {\n\t${expr.startsWith('_') ? expr : `_ = ${expr}`}\n}`
+    expect(extractGo('a.go', src)[0]?.calls).toEqual(calls)
+  })
+
   it('collects package uses by import path, with aliases and versions, ignoring _ and .', () => {
     const src = [
       'import "fmt"',
