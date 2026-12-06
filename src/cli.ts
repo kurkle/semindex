@@ -2,12 +2,12 @@
 import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { parseArgs } from 'node:util'
-import { absoluteDirs, parseFileSpec, parsePort } from './args.js'
+import { absoluteDirs, embedServerOptions, parseFileSpec } from './args.js'
 import { call } from './client.js'
 import { defaultConfigPath } from './config.js'
 import type { DepHit, DepsStats, UpgradeReport } from './deps/deps.js'
 import { OnnxEmbedder } from './embed.js'
-import { serveEmbeddings } from './embed-server.js'
+import { endpointUrl, serveEmbeddings } from './embed-server.js'
 import type { HookFinding, IndexStats, Match } from './engine.js'
 import { appendEvent, eventsPath, type HookEvent, readEvents, runHook } from './events.js'
 import { findingLines, type HookInput, matchPlace } from './hook.js'
@@ -35,7 +35,8 @@ const HELP = `semindex: local semantic index of code and docs
   semindex upgrade [base]            dependency versions changed since base, and the functions to review first
   semindex gc                        remove dependency versions no indexed repo's lockfile references
   semindex serve                     run the resident server (started on demand by the other commands)
-  semindex serve-embeddings --port N serve embeddings over HTTP on 127.0.0.1 (OpenAI-compatible; key: SEMINDEX_EMBED_KEY)
+  semindex serve-embeddings --port N [--host ADDR]  serve embeddings over HTTP (OpenAI-compatible) on 127.0.0.1,
+                                     or on ADDR with --host; set SEMINDEX_EMBED_KEY when ADDR is another interface
   semindex stop                      stop the resident server
   semindex hook                      Claude Code PostToolUse hook: reads the hook JSON on stdin
   semindex report [--since DATE]     what the hook runs logged in events.jsonl did, and what became of each finding
@@ -272,6 +273,7 @@ async function main(): Promise<void> {
       'parse-only': { type: 'boolean' },
       since: { type: 'string' },
       port: { type: 'string' },
+      host: { type: 'string' },
       package: { type: 'string', multiple: true },
       help: { type: 'boolean', short: 'h' },
     },
@@ -289,11 +291,11 @@ async function main(): Promise<void> {
     return
   }
   if (cmd === 'serve-embeddings') {
-    const port = values.port === undefined ? 8089 : parsePort(values.port)
+    const opts = embedServerOptions(values, process.env)
     const log = (m: string) => console.error(m)
     const embedder = await OnnxEmbedder.load(await ensureModel(cacheDir, log))
-    const server = await serveEmbeddings(embedder, { port, key: process.env.SEMINDEX_EMBED_KEY || undefined })
-    log(`semindex: serving embeddings on http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/embeddings`)
+    const server = await serveEmbeddings(embedder, opts)
+    log(`semindex: serving embeddings on ${endpointUrl(server.address() as AddressInfo)}`)
     await new Promise((r) => server.once('close', r))
     return
   }

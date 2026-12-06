@@ -264,4 +264,22 @@ describe('semindex with SEMINDEX_EMBED_URL unreachable', () => {
     expect(events.at(-1)?.outcome).toBe('error')
     expect(events.at(-1)?.message).toContain(url)
   }, 120_000)
+
+  // Checked before the model loads, so these need neither the model nor a download.
+  it.each([
+    [['--host', ''], '--host needs an address'],
+    [['--host'], "Option '--host <value>' argument missing"],
+  ])(
+    'makes serve-embeddings %j exit non-zero and name the option',
+    (hostArgs, message) => {
+      const r = spawnSync('node', [join(out, 'cli.js'), 'serve-embeddings', '--port', '0', ...hostArgs], {
+        env,
+        encoding: 'utf8',
+      })
+      expect(r.status).not.toBe(0)
+      expect(r.stderr).toContain(message)
+      expect(r.stderr).not.toContain('Unknown option')
+    },
+    120_000
+  )
 })
