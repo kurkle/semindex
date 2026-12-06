@@ -19,6 +19,49 @@ function matching(toks: GoToken[], open: number): number {
   return -1
 }
 
+/** Index of the `[` that opens the group closed by the `]` at `close`, or -1. */
+function openingBefore(toks: GoToken[], close: number): number {
+  let depth = 0
+  for (let i = close; i >= 0; i--) {
+    const t = toks[i] as GoToken
+    if (t.k !== 'op') continue
+    if (CLOSE.has(t.v)) depth++
+    else if (OPEN.has(t.v) && --depth === 0) return i
+  }
+  return -1
+}
+
+/**
+ * Whether the identifier at `j` names the callee of a call: it is followed by `(`, or by type
+ * arguments and then `(`. An identifier that ends a slice, array, map, channel or pointer type,
+ * as in `[]byte(x)`, is a conversion to that type, not a call of the name.
+ */
+function isCallee(toks: GoToken[], j: number): boolean {
+  let next = j + 1
+  if (isOp(toks[next], '[')) {
+    const close = matching(toks, next)
+    if (close < 0) return false
+    next = close + 1
+  }
+  if (!isOp(toks[next], '(')) return false
+  let k = j
+  while (toks[k - 1]?.v === '.' && toks[k - 2]?.k === 'I') k -= 2
+  while (isOp(toks[k - 1], '*')) k--
+  let p = k - 1
+  if (toks[p]?.v === 'chan' || (isOp(toks[p], '<-') && toks[p - 1]?.v === 'chan')) return false
+  while (isOp(toks[p], ']')) {
+    const b = openingBefore(toks, p)
+    if (b < 0) return true
+    if (isOp(toks[b - 1], ']')) {
+      p = b - 1
+      continue
+    }
+    const before = toks[b - 1]
+    return before?.k === 'I' || before?.k === 'S' || before?.k === 'N' || isOp(before, ')')
+  }
+  return true
+}
+
 /** Local name of an import: the alias, else the last path segment without a trailing `/vN`. */
 function localName(path: string, alias?: string): string | undefined {
   const name =
@@ -143,7 +186,7 @@ function parseFunc(
   for (let j = open + 1; j < close; j++) {
     const t = toks[j] as GoToken
     if (t.k !== 'I') continue
-    if (isOp(toks[j + 1], '(') && t.v !== nameTok.v) calls.add(t.v)
+    if (t.v !== nameTok.v && isCallee(toks, j)) calls.add(t.v)
     // Shadowing of a package name by a local variable or parameter is not tracked.
     const path = imports.get(t.v)
     const member = toks[j + 2]
