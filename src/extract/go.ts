@@ -57,7 +57,7 @@ function isCallee(toks: GoToken[], j: number): boolean {
       continue
     }
     const before = toks[b - 1]
-    return before?.k === 'I' || before?.k === 'S' || before?.k === 'N' || isOp(before, ')')
+    return before?.k === 'I' || before?.k === 'S' || before?.k === 'N' || isOp(before, ')') || isOp(before, '}')
   }
   return true
 }

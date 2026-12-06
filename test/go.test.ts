@@ -74,6 +74,8 @@ describe('extractGo', () => {
     ['[]*T(x)', []],
     ['[]pkg.T(x)', []],
     ['chan int(x)', []],
+    ['chan<- int(x)', []],
+    ['_ = []int{1}[i] * F(y)', ['F']],
     ['[][]byte(x)', []],
     ['map[K][]V(m)', []],
     ['[4][]T(x)', []],
