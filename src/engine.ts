@@ -273,7 +273,17 @@ export class Engine {
       for (const [k, v] of this.store.previousVectors(ref.blobId, ref.lang, 768)) known.set(k, v)
     }
     for (const [k, v] of this.knownVectors(files.values())) known.set(k, v)
-    if (opts.embed !== false) await this.embedBlobs([...files.values()], known, stats)
+    if (opts.embed !== false) {
+      // A new process has no previous view: look the text hashes still to embed up among all blobs of the cache.
+      const missing = new Set<string>()
+      for (const ref of files.values()) {
+        const b = this.blobs.get(blobKey(ref.blobId, ref.lang))
+        if (b?.vectors !== null) continue
+        for (const c of b.extracted.chunks) if (!known.has(c.textHash)) missing.add(c.textHash)
+      }
+      if (missing.size > 0) for (const [k, v] of this.store.vectorsByHash(missing, 768)) known.set(k, v)
+      await this.embedBlobs([...files.values()], known, stats)
+    }
     for (const ref of files.values()) {
       const b = this.blobs.get(blobKey(ref.blobId, ref.lang))
       stats.chunks += b?.extracted.chunks.length ?? 0

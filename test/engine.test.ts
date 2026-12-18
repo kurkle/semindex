@@ -248,3 +248,70 @@ describe('Engine with Go files', () => {
     expect(prod.map((h) => h.entry.chunk.name)).toEqual(['SumValues'])
   })
 })
+
+describe('Engine.index in a new process', () => {
+  const fn = (file: number, n: number, body = 'a') =>
+    `export function fn${file}x${n}(value: number) {\n  const ${body} = value * ${file + n}\n  return ${body} + ${n}\n}\n`
+  const source = (file: number, edited: boolean) =>
+    [0, 1, 2, 3].map((n) => fn(file, n, edited && n === 1 ? 'changed' : 'a')).join('\n')
+
+  function twentyFiles() {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 20; i++) files[`src/f${i}.ts`] = source(i, false)
+    const repo = realpathSync(makeRepo(files))
+    const store = new Store(tempDir('semindex-cache-'), 'fake')
+    return { repo, store }
+  }
+
+  function editEveryFile(repo: string) {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 20; i++) files[`src/f${i}.ts`] = source(i, true)
+    writeFiles(repo, files)
+    git(repo, 'commit', '-qam', 'edit one function per file')
+  }
+
+  it('embeds only the chunks whose text has no vector in the cache', async () => {
+    const { repo, store } = twentyFiles()
+    await new Engine(store, async () => new FakeEmbedder()).index(repo)
+    editEveryFile(repo)
+    const embedder = new FakeEmbedder()
+    const stats = await new Engine(store, async () => embedder).index(repo)
+    expect(stats.parsed).toBe(20)
+    expect(stats.embedded).toBe(20)
+    expect(embedder.texts).toBe(20)
+    expect(stats.reusedVectors).toBe(60)
+    expect(stats.missingVectors).toBe(0)
+  })
+
+  it('does not scan the cache without embedding, with nothing to embed, or in reindexFile', async () => {
+    const { repo, store } = twentyFiles()
+    const first = new Engine(store, async () => new FakeEmbedder())
+    await first.index(repo)
+    editEveryFile(repo)
+    let scans = 0
+    const real = store.vectorsByHash.bind(store)
+    store.vectorsByHash = (h, d) => {
+      scans++
+      return real(h, d)
+    }
+    await new Engine(store, async () => new FakeEmbedder()).index(repo, { embed: false })
+    expect(scans).toBe(0)
+    const engine = new Engine(store, async () => new FakeEmbedder())
+    await engine.index(repo)
+    expect(scans).toBe(1)
+    await new Engine(store, async () => new FakeEmbedder()).index(repo)
+    expect(scans).toBe(1)
+    writeFileSync(join(repo, 'src/f0.ts'), `${source(0, true)}\nexport const extra = 1\n`)
+    await engine.reindexFile(repo, 'src/f0.ts')
+    expect(scans).toBe(1)
+  })
+
+  it('reuses nothing from the vectors of another model', async () => {
+    const { repo, store } = twentyFiles()
+    await new Engine(store, async () => new FakeEmbedder()).index(repo)
+    const embedder = new FakeEmbedder()
+    const stats = await new Engine(new Store(store.cacheDir, 'other'), async () => embedder).index(repo)
+    expect(stats.embedded).toBe(80)
+    expect(stats.reusedVectors).toBe(0)
+  })
+})
