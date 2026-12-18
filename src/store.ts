@@ -65,6 +65,40 @@ export class Store {
     return found
   }
 
+  /**
+   * Vectors of the wanted chunk text hashes found in any blob of the cache, for this model and the current
+   * extractor version. Chunk files are scanned as text for the hashes, and only a file that holds a wanted
+   * hash is parsed and has its vectors decoded.
+   */
+  vectorsByHash(hashes: Set<string>, dims: number): Map<string, Float32Array[]> {
+    const found = new Map<string, Float32Array[]>()
+    const base = join(this.root, 'vectors', this.modelSlug, `e${EXTRACTOR_VERSION}`)
+    if (hashes.size === 0 || !existsSync(base)) return found
+    const hashKey = /"textHash":"([^"]*)"/g
+    for (const shard of readdirSync(base)) {
+      for (const name of readdirSync(join(base, shard))) {
+        const m = /^(.+)\.([^.]+)\.vec$/.exec(name)
+        if (!m) continue
+        try {
+          const cp = this.chunkPath(m[1] as string, m[2] as Lang)
+          if (!existsSync(cp)) continue
+          const raw = readFileSync(cp, 'utf8')
+          if (!Array.from(raw.matchAll(hashKey), (x) => x[1] as string).some((h) => hashes.has(h) && !found.has(h)))
+            continue
+          const chunks = (JSON.parse(raw) as Extracted).chunks
+          const vecs = decodeVectors(readFileSync(join(base, shard, name)), dims)
+          chunks.forEach((c, i) => {
+            const vec = vecs[i]
+            if (hashes.has(c.textHash) && vec?.length && !found.has(c.textHash)) found.set(c.textHash, vec)
+          })
+        } catch {
+          // an unreadable or half-written file holds no usable vectors
+        }
+      }
+    }
+    return found
+  }
+
   readChunks(blobId: string, lang: Lang): Extracted | null {
     const p = this.chunkPath(blobId, lang)
     if (!existsSync(p)) return null

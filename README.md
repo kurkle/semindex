@@ -16,7 +16,10 @@ rank the functions a dependency upgrade may touch. Indexing and queries run on t
   and embedding cosine fused by reciprocal rank.
 - **Cache**: outside the working copy, in `~/.cache/semindex` (or `$SEMINDEX_CACHE`), keyed by git blob id. A
   commit's view is `git ls-tree` plus the dirty files, so another branch or another worktree of the same repo
-  reuses everything already embedded, and an edit re-embeds only the functions whose text changed. The cache
+  reuses everything already embedded, and an edit re-embeds only the functions whose text changed, in a new
+  process as well as in a running server: before embedding, `index` looks each chunk's text hash up among the
+  vectors of every blob in the cache (same model and extractor version, at the cost of one pass over the
+  cache's chunk files when something must be embedded) and counts those as `reused`. The cache
   also keeps a registry of the repositories it has seen, keyed by git common dir, so every worktree of a
   repository shares one entry.
 - **Groups**: named sets of related repositories, searched together by the hook, `diff` and `similar`, so a
